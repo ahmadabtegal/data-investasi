@@ -53,6 +53,7 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
  <section class="grid">
   <article class="panel"><h2>Tren proyek berdasarkan tahun</h2><p class="desc">Jumlah proyek menurut tahun pengajuan proyek.</p><div class="chart-wrap"><canvas id="yearChart"></canvas></div></article>
   <article class="panel"><h2>Nilai investasi berdasarkan tahun</h2><p class="desc">Akumulasi investasi berdasarkan tahun pengajuan proyek.</p><div class="chart-wrap"><canvas id="yearInvestmentChart"></canvas></div></article>
+  <article class="panel"><h2>Penyerapan tenaga kerja berdasarkan tahun</h2><p class="desc">Jumlah tenaga kerja Indonesia (TKI) berdasarkan tahun pengajuan proyek.</p><div class="chart-wrap"><canvas id="yearTKIChart"></canvas></div></article>
   <article class="panel"><h2>Sebaran proyek per kecamatan</h2><p class="desc">Membandingkan konsentrasi proyek antarwilayah.</p><div class="chart-wrap"><canvas id="districtChart"></canvas></div></article>
   <article class="panel"><h2>Komposisi tingkat risiko</h2><p class="desc">Jumlah proyek pada setiap kategori risiko.</p><div class="chart-wrap"><canvas id="riskChart"></canvas></div></article>
   <article class="panel"><h2>Skala usaha</h2><p class="desc">Distribusi proyek menurut skala usaha.</p><div class="chart-wrap"><canvas id="scaleChart"></canvas></div></article>
@@ -65,7 +66,7 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
    <div class="table-wrap"><table><thead><tr><th>ID Proyek</th><th>NIB</th><th>Nama Perusahaan</th><th>Nama Proyek</th><th>KBLI</th><th>Judul KBLI</th><th>Kecamatan</th><th>Risiko</th><th>Skala</th><th>Investasi</th></tr></thead><tbody id="dataRows"><tr><td colspan="10">Memuat data…</td></tr></tbody></table></div>
    <div class="note" id="tableNote"></div>
   </article>
-  <article class="panel wide"><h2>Daftar usaha berdasarkan bidang kegiatan</h2><p class="desc">Ringkasan jenis usaha dari judul KBLI dan nama proyek, misalnya akomodasi, klinik, penyedia makanan, rumah sakit, dan kategori lain yang ditemukan di data.</p>
+  <article class="panel wide" style="display:none"><h2>Daftar usaha berdasarkan bidang kegiatan</h2><p class="desc">Ringkasan jenis usaha dari judul KBLI dan nama proyek, misalnya akomodasi, klinik, penyedia makanan, rumah sakit, dan kategori lain yang ditemukan di data.</p>
    <div class="filters"><input id="businessSearch" placeholder="Cari jenis usaha, KBLI, atau uraian…" oninput="renderBusinessList()"><select id="businessCategory" onchange="renderBusinessList()"><option value="">Semua kategori usaha</option></select></div>
    <div class="table-wrap"><table><thead><tr><th>Kategori usaha</th><th>KBLI</th><th>Judul KBLI / Jenis usaha</th><th>Jumlah proyek</th><th>Total investasi</th><th>Kecamatan</th></tr></thead><tbody id="businessRows"><tr><td colspan="6">Memuat data…</td></tr></tbody></table></div><div class="note" id="businessNote"></div>
   </article>
@@ -127,11 +128,30 @@ function applySummaryFilter(){
  const charts=year?(summary?.charts||{}):(dashboardData.charts||{});
  makeChart('yearChart','bar',REPORT_YEARS.map(y=>({label:String(y),value:byYear[y]?.totalProyek||0})),'Jumlah proyek',false);
  makeChart('yearInvestmentChart','bar',REPORT_YEARS.map(y=>({label:String(y),value:byYear[y]?.totalInvestasi||0})),'Investasi (Rp)',false,true);
+ makeChart('yearTKIChart','bar',REPORT_YEARS.map(y=>({label:String(y),value:byYear[y]?.totalTKI||0})),'Jumlah tenaga kerja',false);
  makeChart('districtChart','bar',charts.kecamatan||[],'Jumlah proyek',true);makeChart('riskChart','doughnut',charts.risiko||[],'Jumlah proyek',false);makeChart('scaleChart','bar',charts.skala||[],'Jumlah proyek',true);makeChart('sectorChart','bar',charts.sektorProyek||[],'Jumlah proyek',true);makeChart('investmentChart','bar',charts.sektorInvestasi||[],'Investasi (Rp)',true,true);makeChart('kbliChart','bar',charts.kbliTeratas||[],'Jumlah proyek',true);makeChart('modalChart','doughnut',charts.statusModal||[],'Jumlah proyek',false);
  populateFilters(dashboardData.filters||{});renderBusinessList(dashboardData.businessRows||[]);
 }
 function applyYearFilter(){currentPage=1;applySummaryFilter();loadTable()}
-function makeChart(id,type,items,label,horizontal=false,money=false){const canvas=document.getElementById(id);if(!canvas)return;if(chartInstances[id])chartInstances[id].destroy();items=items||[];if(window.ChartDataLabels&&!Chart.registry.plugins.get('datalabels'))Chart.register(ChartDataLabels);chartInstances[id]=new Chart(canvas,{type,data:{labels:items.map(x=>x.label),datasets:[{label,data:items.map(x=>x.value),backgroundColor:type==='doughnut'?items.map((_,i)=>palette[i%palette.length]):(horizontal?'#2463eb':'#17a2b8'),borderRadius:type==='bar'?5:0,borderWidth:0,barPercentage:.72,categoryPercentage:.8}]},options:{responsive:true,maintainAspectRatio:false,indexAxis:horizontal?'y':'x',plugins:{legend:{display:type==='doughnut',position:'bottom'},datalabels:{display:true,anchor:'end',align:type==='doughnut'?'center':(horizontal?'right':'top'),color:type==='doughnut'?'#fff':'#23364d',font:{weight:'700',size:10},formatter:v=>type==='doughnut'?fmt(v):(money?rupiah(v):fmt(v)),clamp:true,clip:false},tooltip:{callbacks:{label:c=>' '+(money?rupiah(c.raw):fmt(c.raw))}}},scales:type==='doughnut'?{}:(horizontal?{x:{beginAtZero:true,ticks:{callback:v=>money?rupiah(v):fmt(v)}},y:{ticks:{autoSkip:false}}}:{x:{ticks:{autoSkip:false}},y:{beginAtZero:true,ticks:{callback:v=>money?rupiah(v):fmt(v)}}})}})}
+function makeChart(id,type,items,label,horizontal=false,money=false){
+ const canvas=document.getElementById(id);if(!canvas)return;if(chartInstances[id])chartInstances[id].destroy();items=items||[];
+ if(window.ChartDataLabels&&!Chart.registry.plugins.get('datalabels'))Chart.register(ChartDataLabels);
+ const labelColor=ctx=>{
+  if(type!=='doughnut')return '#23364d';
+  const raw=ctx.dataset.backgroundColor?.[ctx.dataIndex]||'#2463eb';
+  const hex=String(raw).replace('#','');
+  const rgb=hex.length===3?hex.split('').map(x=>parseInt(x+x,16)): [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));
+  const linear=rgb.map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)});
+  const lum=.2126*linear[0]+.7152*linear[1]+.0722*linear[2];
+  const white=1.05/(lum+.05),dark=(lum+.05)/(.016);
+  return white>=dark?'#ffffff':'#23364d';
+ };
+ chartInstances[id]=new Chart(canvas,{
+  type,
+  data:{labels:items.map(x=>x.label),datasets:[{label,data:items.map(x=>x.value),backgroundColor:type==='doughnut'?items.map((_,i)=>palette[i%palette.length]):(horizontal?'#2463eb':'#17a2b8'),borderRadius:type==='bar'?5:0,borderWidth:0,barPercentage:.72,categoryPercentage:.8}]},
+  options:{responsive:true,maintainAspectRatio:false,indexAxis:horizontal?'y':'x',layout:{padding:type==='doughnut'?12:4},plugins:{legend:{display:type==='doughnut',position:'bottom'},datalabels:{display:true,anchor:'end',align:type==='doughnut'?'center':(horizontal?'right':'top'),color:labelColor,font:{weight:'700',size:10},formatter:v=>type==='doughnut'?fmt(v):(money?rupiah(v):fmt(v)),clamp:true,clip:false},tooltip:{callbacks:{label:c=>' '+(money?rupiah(c.raw):fmt(c.raw))}}},scales:type==='doughnut'?{}:(horizontal?{x:{beginAtZero:true,ticks:{callback:v=>money?rupiah(v):fmt(v)}},y:{ticks:{autoSkip:false}}}:{x:{ticks:{autoSkip:false}},y:{beginAtZero:true,ticks:{callback:v=>money?rupiah(v):fmt(v)}}})}
+ });
+}
 function populateFilters(filters){setOptions('districtFilter',filters.kecamatan||[]);setOptions('riskFilter',filters.risiko||[])}
 function setOptions(id,items){const el=document.getElementById(id),old=el.value,first=el.options[0].outerHTML;el.innerHTML=first+(items||[]).map(x=>'<option value="'+escapeHtml(x)+'">'+escapeHtml(x)+'</option>').join('');if((items||[]).includes(old))el.value=old}
 function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
