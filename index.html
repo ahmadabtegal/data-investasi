@@ -37,11 +37,11 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
 </head>
 <body>
 <header><div class="head">
- <div class="brand-row"><div class="brand-logos"><img src="assets/logo-dpmptsp.png" alt="Logo DPMPTSP"/><img class="city-logo" src="assets/logo-kota-tegal.png" alt="Logo Kota Tegal"/><img src="assets/logo-oss.png" alt="Logo OSS"/></div><div class="brand brand-copy"><small>Dashboard Statistik</small><h1>Monitoring Data Investasi</h1><p>DPMPTSP Kota Tegal · Ringkasan data OSS berbasis spreadsheet</p></div></div>
+ <div class="brand-row"><div class="brand-logos"><img src="assets/logo-dpmptsp.png" alt="Logo DPMPTSP"/><img class="city-logo" src="assets/logo-kota-tegal.png" alt="Logo Kota Tegal"/><img src="assets/logo-oss.png" alt="Logo OSS"/></div><div class="brand brand-copy"><small>Dashboard Statistik</small><h1>Monitoring Data Investasi</h1><p>DPMPTSP Kota Tegal · Ringkasan data OSS</p></div></div>
  <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Menghubungkan data…</span></div>
 </div></header>
 <main>
- <div class="toolbar"><p id="updated">Data akan diperbarui dari Google Spreadsheet.</p><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><label for="yearFilter" style="font-weight:700;color:var(--ink)">Tahun pengajuan</label><select id="yearFilter" onchange="applyYearFilter()"><option value="">Semua tahun</option></select><button id="refreshBtn" onclick="loadData()">↻ Perbarui Data</button></div></div>
+ <div class="toolbar"><p id="updated">Data akan diperbarui dari Supabase.</p><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><label for="yearFilter" style="font-weight:700;color:var(--ink)">Tahun pengajuan</label><select id="yearFilter" onchange="applyYearFilter()"><option value="">Semua tahun</option></select><button id="refreshBtn" onclick="loadData()">↻ Perbarui Data</button></div></div>
  <div id="error" class="error"></div>
  <section class="kpis">
   <article class="kpi"><div class="label">TOTAL PROYEK</div><div class="value" id="totalProyek">—</div><div class="sub">Jumlah baris data proyek</div></article>
@@ -73,11 +73,12 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
  </section>
  <p class="note">Catatan: angka investasi dan TKI merupakan agregasi dari data spreadsheet. Pastikan tidak ada baris duplikat dan definisi kolom sesuai sebelum digunakan sebagai angka resmi. Dashboard ini hanya menampilkan data; pengelolaan data dilakukan melalui spreadsheet.</p>
 </main>
-<footer>Monitoring Data Investasi · GitHub Pages + Google Apps Script · API ringkasan dan pagination</footer>
+<footer>Monitoring Data Investasi · GitHub Pages + Supabase · API ringkasan dan pagination</footer>
 <script>
-/* TEMPEL URL Web App Apps Script yang berakhiran /exec di sini */
+/* Konfigurasi koneksi Supabase. Gunakan Publishable key, bukan Secret/service_role. */
 const CONFIG = {
-  API_URL: "https://script.google.com/macros/s/AKfycbxYQ_R_YXj2lzKbdUx6bFcLfgCXZtefSXrSX5vowhuAME81OMShw1MyJwuwNnBwbNvREA/exec"
+  SUPABASE_URL: 'https://izjxspxojdooqfqfszke.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_esdY5rbZiRWvJu06dH3A9w_6TBeR2pO'
 };
 let dashboardData = null;
 let chartInstances = {};
@@ -94,53 +95,109 @@ const rupiah = n => {
  return 'Rp '+fmt(n);
 };
 const palette=['#2463eb','#17a2b8','#6b7cfa','#f4a340','#36a879','#8b5cf6','#e66b8b','#7d8b99','#c2a23a','#4394d1'];
-const YEAR_START=2021, CURRENT_YEAR=new Date().getFullYear();
-const REPORT_YEARS=Array.from({length:Math.max(0,CURRENT_YEAR-YEAR_START+1)},(_,i)=>YEAR_START+i);
-function jsonp(params={}){
- return new Promise((resolve,reject)=>{
-  const cb='jsonp_'+Date.now()+'_'+Math.floor(Math.random()*100000),script=document.createElement('script');
-  const timer=setTimeout(()=>{cleanup();reject(new Error('Waktu koneksi habis. API masih memproses atau URL/izin deployment perlu diperiksa.'));},60000);
-  function cleanup(){clearTimeout(timer);delete window[cb];script.remove();}
-  window[cb]=data=>{cleanup();resolve(data)};
-  script.onerror=()=>{cleanup();reject(new Error('Gagal mengakses API. Periksa URL /exec dan izin Web App.'))};
-  const q=new URLSearchParams({...params,callback:cb,t:String(Date.now())}); script.src=CONFIG.API_URL+'?'+q.toString();document.body.appendChild(script);
+
+async function supabaseRpc(functionName, args={}) {
+ const response = await fetch(`${CONFIG.SUPABASE_URL}/rest/v1/rpc/${functionName}`, {
+  method:'POST',
+  headers:{
+   'apikey':CONFIG.SUPABASE_KEY,
+   'Authorization':'Bearer '+CONFIG.SUPABASE_KEY,
+   'Content-Type':'application/json',
+   'Accept':'application/json'
+  },
+  body:JSON.stringify(args)
  });
+ const text = await response.text();
+ let data;
+ try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+ if(!response.ok) throw new Error(data?.message || data?.details || data?.hint || `Supabase error ${response.status}: ${text}`);
+ return data;
 }
-function showError(e){const el=document.getElementById('error');el.textContent=e.message||String(e);el.style.display='block';document.getElementById('statusText').textContent='Koneksi bermasalah';document.getElementById('statusDot').classList.remove('ok')}
-async function loadData(forceRefresh=false){
- const btn=document.getElementById('refreshBtn'),err=document.getElementById('error');err.style.display='none';btn.disabled=true;btn.textContent='Memuat…';
- try{
-  if(!CONFIG.API_URL||CONFIG.API_URL.includes('GANTI_DENGAN'))throw new Error('URL Apps Script belum diatur.');
-  if(forceRefresh){const cleared=await jsonp({action:'refresh'});if(!cleared||!cleared.ok)throw new Error(cleared?.error||'Cache lama gagal dihapus.');}
-  const data=await jsonp({action:'summary'});if(!data||!data.ok)throw new Error(data?.error||'Respons ringkasan tidak valid.');
-  dashboardData=data;populateYearFilter();applySummaryFilter();
-  document.getElementById('statusText').textContent='Terhubung · '+(data.cacheHit?'Cache terbaru':'Data baru dimuat');document.getElementById('statusDot').classList.add('ok');
-  document.getElementById('updated').textContent='Ringkasan dimuat: '+new Date(data.updatedAt).toLocaleString('id-ID')+' · Sumber Sheet: '+(data.sourceUpdatedAt?new Date(data.sourceUpdatedAt).toLocaleString('id-ID'):'waktu tidak tersedia')+' · '+fmt(data.totalProyek)+' proyek';
+function showError(e){
+ const el=document.getElementById('error');
+ el.textContent=e.message||String(e);el.style.display='block';
+ document.getElementById('statusText').textContent='Koneksi bermasalah';
+ document.getElementById('statusDot').classList.remove('ok');
+}
+function normalizeSummary(s={}) {
+ return {
+  totalProyek:s.total_proyek??0,
+  totalKBLI:s.total_kbli??0,
+  totalInvestasi:s.total_investasi??0,
+  totalTKI:s.total_tki??0,
+  totalPerusahaan:s.total_perusahaan??0
+ };
+}
+async function loadData(){
+ const btn=document.getElementById('refreshBtn'),err=document.getElementById('error');
+ err.style.display='none';btn.disabled=true;btn.textContent='Memuat…';
+ try {
+  if(!CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_KEY) throw new Error('Konfigurasi Supabase belum diisi.');
+  const raw=await supabaseRpc('get_dashboard_data');
+  if(!raw || !raw.summary || !Array.isArray(raw.yearly)) throw new Error('Respons get_dashboard_data tidak sesuai format.');
+  dashboardData={summary:normalizeSummary(raw.summary),yearly:raw.yearly.map(y=>({
+   tahun:Number(y.tahun_pengajuan), totalProyek:Number(y.total_proyek)||0,
+   totalKBLI:Number(y.total_kbli)||0,totalInvestasi:Number(y.total_investasi)||0,
+   totalTKI:Number(y.total_tki)||0,totalPerusahaan:Number(y.total_perusahaan)||0
+  }))};
+  populateYearFilter();
+  await refreshChartData();
+  applySummaryFilter();
+  document.getElementById('statusText').textContent='Terhubung · Supabase';
+  document.getElementById('statusDot').classList.add('ok');
+  document.getElementById('updated').textContent='Data dimuat: '+new Date().toLocaleString('id-ID')+' · '+fmt(dashboardData.summary.totalProyek)+' proyek';
   await loadTable();
- }catch(e){showError(e)}finally{btn.disabled=false;btn.textContent='↻ Perbarui Data'}
+ } catch(e) { showError(e); }
+ finally { btn.disabled=false;btn.textContent='↻ Perbarui Data'; }
 }
-function populateYearFilter(){const el=document.getElementById('yearFilter'),old=el.value;el.innerHTML='<option value="">Semua tahun</option>'+REPORT_YEARS.map(y=>`<option value="${y}">${y}</option>`).join('');if(old&&REPORT_YEARS.includes(Number(old)))el.value=old}
+function populateYearFilter(){
+ const el=document.getElementById('yearFilter'),old=el.value;
+ const years=dashboardData.yearly.map(x=>x.tahun).filter(Boolean).sort((a,b)=>a-b);
+ el.innerHTML='<option value="">Semua tahun</option>'+years.map(y=>`<option value="${y}">${y}</option>`).join('');
+ if(old && years.includes(Number(old)))el.value=old;
+}
+async function refreshChartData(){
+ const selectedYear=document.getElementById('yearFilter').value;
+ const result=await supabaseRpc('get_oss_chart_data',{p_year:selectedYear?Number(selectedYear):null});
+ dashboardData.charts=result||{};
+ populateFilters(result?.filters||{});
+}
 function applySummaryFilter(){
- if(!dashboardData)return;const year=document.getElementById('yearFilter').value;const byYear=dashboardData.byYear||{};
- const summary=year?byYear[year]:dashboardData;
- const totalProyek=summary?.totalProyek??0,totalKBLI=summary?.totalKBLI??0,totalInvestasi=summary?.totalInvestasi??0,totalTKI=summary?.totalTKI??0,totalPerusahaan=summary?.totalPerusahaan??0;
- document.getElementById('totalProyek').textContent=fmt(totalProyek);document.getElementById('totalKBLI').textContent=fmt(totalKBLI);document.getElementById('totalInvestasi').textContent=rupiah(totalInvestasi);document.getElementById('totalTKI').textContent=fmt(totalTKI);document.getElementById('totalPerusahaan').textContent=fmt(totalPerusahaan);
- const charts=year?(summary?.charts||{}):(dashboardData.charts||{});
- makeChart('yearChart','bar',REPORT_YEARS.map(y=>({label:String(y),value:byYear[y]?.totalProyek||0})),'Jumlah proyek',false);
- makeChart('yearInvestmentChart','bar',REPORT_YEARS.map(y=>({label:String(y),value:byYear[y]?.totalInvestasi||0})),'Investasi (Rp)',false,true);
- makeChart('yearTKIChart','bar',REPORT_YEARS.map(y=>({label:String(y),value:byYear[y]?.totalTKI||0})),'Jumlah tenaga kerja',false);
- makeChart('districtChart','bar',charts.kecamatan||[],'Jumlah proyek',true);makeChart('riskChart','doughnut',charts.risiko||[],'Jumlah proyek',false);makeChart('scaleChart','bar',charts.skala||[],'Jumlah proyek',true);makeChart('sectorChart','bar',charts.sektorProyek||[],'Jumlah proyek',true);makeChart('investmentChart','bar',charts.sektorInvestasi||[],'Investasi (Rp)',true,true);makeChart('kbliChart','bar',charts.kbliTeratas||[],'Jumlah proyek',true);makeChart('modalChart','doughnut',charts.statusModal||[],'Jumlah proyek',false);
- populateFilters(dashboardData.filters||{});renderBusinessList(dashboardData.businessRows||[]);
+ if(!dashboardData)return;
+ const year=document.getElementById('yearFilter').value;
+ const summary=year ? (dashboardData.yearly.find(x=>x.tahun===Number(year))||{}) : dashboardData.summary;
+ document.getElementById('totalProyek').textContent=fmt(summary.totalProyek);
+ document.getElementById('totalKBLI').textContent=fmt(summary.totalKBLI);
+ document.getElementById('totalInvestasi').textContent=rupiah(summary.totalInvestasi);
+ document.getElementById('totalTKI').textContent=fmt(summary.totalTKI);
+ document.getElementById('totalPerusahaan').textContent=fmt(summary.totalPerusahaan);
+ const years=dashboardData.yearly;
+ const charts=dashboardData.charts||{};
+ makeChart('yearChart','bar',years.map(y=>({label:String(y.tahun),value:y.totalProyek})),'Jumlah proyek',false);
+ makeChart('yearInvestmentChart','bar',years.map(y=>({label:String(y.tahun),value:y.totalInvestasi})),'Investasi (Rp)',false,true);
+ makeChart('yearTKIChart','bar',years.map(y=>({label:String(y.tahun),value:y.totalTKI})),'Jumlah tenaga kerja',false);
+ makeChart('districtChart','bar',charts.kecamatan||[],'Jumlah proyek',true);
+ makeChart('riskChart','doughnut',charts.risiko||[],'Jumlah proyek',false);
+ makeChart('scaleChart','bar',charts.skala||[],'Jumlah proyek',true);
+ makeChart('sectorChart','bar',charts.sektorProyek||[],'Jumlah proyek',true);
+ makeChart('investmentChart','bar',charts.sektorInvestasi||[],'Investasi (Rp)',true,true);
+ makeChart('kbliChart','bar',charts.kbliTeratas||[],'Jumlah proyek',true);
+ makeChart('modalChart','doughnut',charts.statusModal||[],'Jumlah proyek',false);
 }
-function applyYearFilter(){currentPage=1;applySummaryFilter();loadTable()}
+async function applyYearFilter(){
+ currentPage=1;
+ try { await refreshChartData();applySummaryFilter();await loadTable(); }
+ catch(e){showError(e);}
+}
 function makeChart(id,type,items,label,horizontal=false,money=false){
- const canvas=document.getElementById(id);if(!canvas)return;if(chartInstances[id])chartInstances[id].destroy();items=items||[];
+ const canvas=document.getElementById(id);if(!canvas)return;
+ if(chartInstances[id])chartInstances[id].destroy();items=items||[];
  if(window.ChartDataLabels&&!Chart.registry.plugins.get('datalabels'))Chart.register(ChartDataLabels);
  const labelColor=ctx=>{
   if(type!=='doughnut')return '#23364d';
   const raw=ctx.dataset.backgroundColor?.[ctx.dataIndex]||'#2463eb';
   const hex=String(raw).replace('#','');
-  const rgb=hex.length===3?hex.split('').map(x=>parseInt(x+x,16)): [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));
+  const rgb=hex.length===3?hex.split('').map(x=>parseInt(x+x,16)):[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));
   const linear=rgb.map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)});
   const lum=.2126*linear[0]+.7152*linear[1]+.0722*linear[2];
   const white=1.05/(lum+.05),dark=(lum+.05)/(.016);
@@ -148,20 +205,38 @@ function makeChart(id,type,items,label,horizontal=false,money=false){
  };
  chartInstances[id]=new Chart(canvas,{
   type,
-  data:{labels:items.map(x=>x.label),datasets:[{label,data:items.map(x=>x.value),backgroundColor:type==='doughnut'?items.map((_,i)=>palette[i%palette.length]):(horizontal?'#2463eb':'#17a2b8'),borderRadius:type==='bar'?5:0,borderWidth:0,barPercentage:.72,categoryPercentage:.8}]},
+  data:{labels:items.map(x=>x.label),datasets:[{label,data:items.map(x=>Number(x.value)||0),backgroundColor:type==='doughnut'?items.map((_,i)=>palette[i%palette.length]):(horizontal?'#2463eb':'#17a2b8'),borderRadius:type==='bar'?5:0,borderWidth:0,barPercentage:.72,categoryPercentage:.8}]},
   options:{responsive:true,maintainAspectRatio:false,indexAxis:horizontal?'y':'x',layout:{padding:type==='doughnut'?12:4},plugins:{legend:{display:type==='doughnut',position:'bottom'},datalabels:{display:true,anchor:'end',align:type==='doughnut'?'center':(horizontal?'right':'top'),color:labelColor,font:{weight:'700',size:10},formatter:v=>type==='doughnut'?fmt(v):(money?rupiah(v):fmt(v)),clamp:true,clip:false},tooltip:{callbacks:{label:c=>' '+(money?rupiah(c.raw):fmt(c.raw))}}},scales:type==='doughnut'?{}:(horizontal?{x:{beginAtZero:true,ticks:{callback:v=>money?rupiah(v):fmt(v)}},y:{ticks:{autoSkip:false}}}:{x:{ticks:{autoSkip:false}},y:{beginAtZero:true,ticks:{callback:v=>money?rupiah(v):fmt(v)}}})}
  });
 }
-function populateFilters(filters){setOptions('districtFilter',filters.kecamatan||[]);setOptions('riskFilter',filters.risiko||[])}
-function setOptions(id,items){const el=document.getElementById(id),old=el.value,first=el.options[0].outerHTML;el.innerHTML=first+(items||[]).map(x=>'<option value="'+escapeHtml(x)+'">'+escapeHtml(x)+'</option>').join('');if((items||[]).includes(old))el.value=old}
-function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function renderTable(){clearTimeout(tableTimer);tableTimer=setTimeout(()=>{currentPage=1;loadTable()},350)}
-async function loadTable(){if(!dashboardData)return;const body=document.getElementById('dataRows');body.innerHTML='<tr><td colspan="10">Memuat data…</td></tr>';try{const data=await jsonp({action:'records',page:String(currentPage),pageSize:String(PAGE_SIZE),year:document.getElementById('yearFilter').value,search:document.getElementById('searchInput').value||'',kecamatan:document.getElementById('districtFilter').value,risk:document.getElementById('riskFilter').value});if(!data.ok)throw new Error(data.error||'Gagal memuat tabel');totalRows=data.total||0;const rows=data.records||[];body.innerHTML=rows.length?rows.map(r=>'<tr><td>'+escapeHtml(r.idProyek)+'</td><td>'+escapeHtml(r.nib)+'</td><td>'+escapeHtml(r.namaPerusahaan)+'</td><td>'+escapeHtml(r.namaProyek)+'</td><td>'+escapeHtml(r.kbli)+'</td><td>'+escapeHtml(r.judulKbli)+'</td><td>'+escapeHtml(r.kecamatan)+'</td><td>'+escapeHtml(r.risiko)+'</td><td>'+escapeHtml(r.skala)+'</td><td>'+escapeHtml(rupiah(r.investasi))+'</td></tr>').join(''):'<tr><td colspan="10">Tidak ada data yang cocok.</td></tr>';document.getElementById('tableNote').innerHTML='Menampilkan '+fmt(rows.length)+' dari '+fmt(totalRows)+' data. Halaman '+currentPage+'. '+(currentPage>1?'<button onclick="changePage(-1)">Sebelumnya</button> ':'')+(currentPage*PAGE_SIZE<totalRows?'<button onclick="changePage(1)">Berikutnya</button>':'');}catch(e){body.innerHTML='<tr><td colspan="10">'+escapeHtml(e.message)+'</td></tr>'}}
-function changePage(delta){currentPage=Math.max(1,currentPage+delta);loadTable()}
-let businessPage=1;const BUSINESS_PAGE_SIZE=100;let businessCategoriesReady=false;
-function renderBusinessList(rows){const q=(document.getElementById('businessSearch').value||'').toLowerCase().trim(),cat=document.getElementById('businessCategory').value;const all=rows||[];const filtered=all.filter(x=>(!cat||x.category===cat)&&[x.category,x.code,x.title,x.districts].join(' ').toLowerCase().includes(q));const cats=[...new Set(all.map(x=>x.category))].sort();if(!businessCategoriesReady){setOptions('businessCategory',cats);businessCategoriesReady=true;}const pages=Math.max(1,Math.ceil(filtered.length/BUSINESS_PAGE_SIZE));businessPage=Math.min(Math.max(1,businessPage),pages);const start=(businessPage-1)*BUSINESS_PAGE_SIZE;const visible=filtered.slice(start,start+BUSINESS_PAGE_SIZE);const body=document.getElementById('businessRows');body.innerHTML=visible.map(x=>'<tr><td>'+escapeHtml(x.category)+'</td><td>'+escapeHtml(x.code)+'</td><td>'+escapeHtml(x.title)+'</td><td>'+fmt(x.count)+'</td><td>'+escapeHtml(rupiah(x.investment))+'</td><td>'+escapeHtml(x.districts||'—')+'</td></tr>').join('')||'<tr><td colspan="6">Tidak ada jenis usaha yang cocok.</td></tr>';document.getElementById('businessNote').innerHTML='Menampilkan '+fmt(visible.length)+' dari '+fmt(filtered.length)+' kombinasi kategori/KBLI/jenis usaha. Halaman '+businessPage+' dari '+pages+'. '+(businessPage>1?'<button type="button" onclick="changeBusinessPage(-1)">Sebelumnya</button> ':'')+(businessPage<pages?'<button type="button" onclick="changeBusinessPage(1)">Berikutnya</button>':'');}
-function changeBusinessPage(delta){businessPage=Math.max(1,businessPage+delta);renderBusinessList(dashboardData?.businessRows||[]);}
-document.getElementById('businessSearch').addEventListener('input',()=>{businessPage=1;renderBusinessList(dashboardData?.businessRows||[])});document.getElementById('businessCategory').addEventListener('change',()=>{businessPage=1;renderBusinessList(dashboardData?.businessRows||[])});
+function populateFilters(filters){setOptions('districtFilter',filters.kecamatan||[]);setOptions('riskFilter',filters.risiko||[]);}
+function setOptions(id,items){
+ const el=document.getElementById(id),old=el.value,first=el.options[0].outerHTML;
+ el.innerHTML=first+(items||[]).map(x=>'<option value="'+escapeHtml(x)+'">'+escapeHtml(x)+'</option>').join('');
+ if((items||[]).includes(old))el.value=old;
+}
+function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function renderTable(){clearTimeout(tableTimer);tableTimer=setTimeout(()=>{currentPage=1;loadTable()},350);}
+async function loadTable(){
+ if(!dashboardData)return;
+ const body=document.getElementById('dataRows');body.innerHTML='<tr><td colspan="10">Memuat data…</td></tr>';
+ try {
+  const result=await supabaseRpc('get_oss_projects',{
+   p_search:document.getElementById('searchInput').value||'',
+   p_year:document.getElementById('yearFilter').value?Number(document.getElementById('yearFilter').value):null,
+   p_kecamatan:document.getElementById('districtFilter').value||'',
+   p_risiko:document.getElementById('riskFilter').value||'',
+   p_page:currentPage,p_page_size:PAGE_SIZE
+  });
+  if(!result || !Array.isArray(result.records))throw new Error('Respons get_oss_projects tidak sesuai format.');
+  totalRows=Number(result.total)||0;const rows=result.records;
+  body.innerHTML=rows.length?rows.map(r=>'<tr><td>'+escapeHtml(r.idProyek)+'</td><td>'+escapeHtml(r.nib)+'</td><td>'+escapeHtml(r.namaPerusahaan)+'</td><td>'+escapeHtml(r.namaProyek)+'</td><td>'+escapeHtml(r.kbli)+'</td><td>'+escapeHtml(r.judulKbli)+'</td><td>'+escapeHtml(r.kecamatan)+'</td><td>'+escapeHtml(r.risiko)+'</td><td>'+escapeHtml(r.skala)+'</td><td>'+escapeHtml(rupiah(r.investasi))+'</td></tr>').join(''):'<tr><td colspan="10">Tidak ada data yang cocok.</td></tr>';
+  document.getElementById('tableNote').innerHTML='Menampilkan '+fmt(rows.length)+' dari '+fmt(totalRows)+' data. Halaman '+currentPage+'. '+(currentPage>1?'<button onclick="changePage(-1)">Sebelumnya</button> ':'')+(currentPage*PAGE_SIZE<totalRows?'<button onclick="changePage(1)">Berikutnya</button>':'');
+ } catch(e) {body.innerHTML='<tr><td colspan="10">'+escapeHtml(e.message)+'</td></tr>';}
+}
+function changePage(delta){currentPage=Math.max(1,currentPage+delta);loadTable();}
+/* Panel daftar usaha berdasarkan bidang kegiatan saat ini disembunyikan pada tampilan. */
+function renderBusinessList(){}
 loadData();
 </script>
 </body></html>
