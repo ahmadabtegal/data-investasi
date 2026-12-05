@@ -1,0 +1,68 @@
+name: Sinkronisasi Google Sheets ke Supabase
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-oss-projects
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - name: Sinkronisasi data dan perbarui cache
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          const baseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
+          const secret = process.env.SYNC_SECRET;
+          if (!baseUrl || !secret) {
+            throw new Error("GitHub Secrets SUPABASE_URL dan SYNC_SECRET wajib diisi.");
+          }
+
+          const endpoint = `${baseUrl}/functions/v1/sync-oss-projects`;
+
+          async function call(action, extra = {}) {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-sync-secret": secret
+              },
+              body: JSON.stringify({ action, ...extra })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.ok !== true) {
+              throw new Error(`${action} gagal (HTTP ${response.status}): ${data.error || JSON.stringify(data)}`);
+            }
+            console.log(JSON.stringify(data));
+            return data;
+          }
+
+          // Mulai batch snapshot baru dari Google Sheets.
+          const started = await call("start");
+          const batchId = started.batch_id;
+          if (!batchId) throw new Error("Respons start tidak berisi batch_id.");
+
+          // Setiap pemanggilan memproses maksimal 3 x 1.000 baris.
+          let complete = false;
+          let attempts = 0;
+          while (!complete) {
+            attempts++;
+            if (attempts > 40) throw new Error("Batas percobaan chunk terlampaui; batch belum selesai.");
+            const chunk = await call("chunk", { batch_id: batchId, max_batches: 3 });
+            complete = chunk.complete === true;
+            if (!complete) await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+
+          // Publikasikan data staging secara atomik, lalu perbarui cache grafik.
+          await call("finalize", { batch_id: batchId });
+          await call("refresh_cache");
+          console.log(`Sinkronisasi selesai. Batch ${batchId}`);
+          NODE
