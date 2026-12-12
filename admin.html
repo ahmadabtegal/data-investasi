@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Admin | Monitoring Investasi</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#1b2b40;font:14px/1.5 Inter,Segoe UI,Arial,sans-serif}
 header{background:linear-gradient(120deg,#10243b,#1b5485);color:#fff;padding:20px clamp(16px,4vw,42px)}
@@ -32,9 +33,11 @@ dialog::backdrop{background:#10243b88}.modalhead,.modalfoot{padding:16px 20px;ba
 <header><div class="head"><div><h1>Administrasi Monitoring Investasi</h1><p>DPMPTSP Kota Tegal · Pengelolaan data OSS</p></div><div><span class="pill">Admin terverifikasi</span> <button class="out" id="logout">Keluar</button></div></div></header>
 <main>
 <section class="panel">
- <div class="top"><div><h2 style="margin:0">Daftar Proyek OSS</h2><div class="muted" id="userEmail">Memeriksa sesi…</div></div><button id="addBtn">＋ Tambah Proyek</button></div>
+ <div class="top"><div><h2 style="margin:0">Daftar Proyek OSS</h2><div class="muted" id="userEmail">Memeriksa sesi…</div></div><div class="actions"><input id="csvFile" type="file" accept=".csv,text/csv" hidden><button id="importBtn">⇧ Import CSV</button></div></div>
  <div class="stats"><strong id="totalCount">0 proyek</strong><span class="muted" id="publishedCount">0 dipublikasikan</span></div>
  <div id="message"></div>
+ <div class="muted" style="margin:8px 0">Semua proyek otomatis berstatus dipublikasikan. Import CSV memperbarui data berdasarkan <code>source_key</code> dan mempublikasikan seluruh baris yang diimpor.</div>
+ <div id="importProgress" class="muted"></div>
  <div class="filters">
   <input id="search" placeholder="Cari NIB, perusahaan, ID atau nama proyek…">
   <select id="year"><option value="">Semua tahun</option></select>
@@ -134,6 +137,33 @@ async function saveProject(e){
  else if(original){const {error}=await sb.from('oss_project_publications').upsert({source_key:key,is_published:false,published_at:null,published_by:adminUser.id,updated_at:new Date().toISOString()},{onConflict:'source_key'});if(error){msg('Data tersimpan, tetapi pembatalan publikasi gagal: '+error.message,true);$('saveBtn').disabled=false;return;}}
  $('editor').close();$('saveBtn').disabled=false;msg('Data proyek berhasil disimpan.');await loadRows();
 }
+async function importCsvFile(file){
+ if(!file)return;
+ if(!confirm(`Import file "${file.name}"? Data dengan source_key sama akan diperbarui dan semua baris dalam file akan dipublikasikan.`))return;
+ $('importBtn').disabled=true;$('importProgress').textContent='Membaca CSV…';
+ Papa.parse(file,{header:true,skipEmptyLines:true,dynamicTyping:false,complete:async result=>{
+  try{
+   if(result.errors?.length)throw new Error('CSV salah pada baris '+result.errors[0].row+': '+result.errors[0].message);
+   const cols=['source_key','source_row_no','no','id_proyek','uraian_jenis_proyek','nib','nama_perusahaan','tanggal_terbit_oss','status_modal','jenis_perusahaan','risiko','nama_proyek','skala','alamat_usaha','kab_kota_usaha','kecamatan','kelurahan','tanggal_pengajuan_proyek','tahun_pengajuan','kbli','judul_kbli','sektor','luas_tanah','satuan_tanah','investasi','tki','raw_data'];
+   const numeric=['source_row_no','no','tahun_pengajuan','luas_tanah','investasi','tki'];
+   const rows=result.data.map((r,i)=>{const o={};cols.forEach(c=>{let v=r[c];if(v===undefined||v==='')v=null;if(v!==null&&numeric.includes(c)){const n=Number(String(v).replace(/,/g,''));v=Number.isFinite(n)?n:null;}o[c]=v;});if(!o.source_key)throw new Error('source_key kosong pada baris '+(i+2));return o;});
+   if(!rows.length)throw new Error('CSV tidak berisi data.');
+   if(new Set(rows.map(x=>x.source_key)).size!==rows.length)throw new Error('CSV mengandung source_key duplikat.');
+   for(let i=0;i<rows.length;i+=300){
+    const chunk=rows.slice(i,i+300);
+    const {error}=await sb.from('oss_projects').upsert(chunk,{onConflict:'source_key'});
+    if(error)throw new Error('Gagal menyimpan batch '+(Math.floor(i/300)+1)+': '+error.message);
+    const stamp=new Date().toISOString(),pubs=chunk.map(x=>({source_key:x.source_key,is_published:true,published_at:stamp,published_by:adminUser.id,updated_at:stamp}));
+    const pr=await sb.from('oss_project_publications').upsert(pubs,{onConflict:'source_key'});
+    if(pr.error)throw new Error('Data batch tersimpan tetapi publikasi gagal: '+pr.error.message);
+    $('importProgress').textContent=`Diproses ${Math.min(i+chunk.length,rows.length).toLocaleString('id-ID')} / ${rows.length.toLocaleString('id-ID')} baris`;
+   }
+   page=0;$('search').value='';$('year').value='';$('pubFilter').value='';
+   msg(rows.length.toLocaleString('id-ID')+' baris berhasil diimpor dan dipublikasikan.');$('importProgress').textContent='Import selesai.';await loadRows();
+  }catch(err){msg(err.message,true);$('importProgress').textContent='Import gagal atau belum selesai. Periksa pesan kesalahan.';}
+  finally{$('importBtn').disabled=false;$('csvFile').value='';}
+ },error:err=>{msg(err.message,true);$('importBtn').disabled=false;}});
+}
 async function togglePublish(key,current){
  const yes=!current;if(!confirm(yes?'Publikasikan proyek ini pada halaman publik?':'Batalkan publikasi proyek ini?'))return;
  const payload={source_key:key,is_published:yes,published_at:yes?new Date().toISOString():null,published_by:adminUser.id,updated_at:new Date().toISOString()};
@@ -146,7 +176,7 @@ async function deleteProject(key){
  if(error){msg('Gagal menghapus: '+error.message,true);return;}msg('Proyek berhasil dihapus.');await loadRows();
 }
 $('logout').onclick=async()=>{await sb.auth.signOut();location.replace('login.html');};
-$('addBtn').onclick=openNew;$('closeModal').onclick=$('cancelForm').onclick=()=>$('editor').close();
+$('importBtn').onclick=()=>$('csvFile').click();$('csvFile').onchange=e=>importCsvFile(e.target.files[0]);$('closeModal').onclick=$('cancelForm').onclick=()=>$('editor').close();
 $('projectForm').onsubmit=saveProject;$('searchBtn').onclick=()=>{page=0;loadRows();};$('prev').onclick=()=>{if(page){page--;loadRows();}};$('next').onclick=()=>{page++;loadRows();};
 $('year').onchange=()=>{page=0;loadRows();};$('pubFilter').onchange=()=>{page=0;loadRows();};
 $('search').onkeydown=e=>{if(e.key==='Enter'){$('searchBtn').click();}};
