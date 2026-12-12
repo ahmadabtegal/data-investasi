@@ -100,7 +100,7 @@ async function loadYears(){
 }
 async function loadRows(){
  $('rows').innerHTML='<tr><td colspan="8">Memuat data…</td></tr>';
- let q=sb.from('oss_projects').select('source_key,id_proyek,nib,nama_perusahaan,nama_proyek,tahun_pengajuan,investasi',{count:'planned'}).order('source_row_no',{ascending:true}).range(page*PAGE_SIZE,(page+1)*PAGE_SIZE-1);
+ let q=sb.from('oss_projects').select('source_key,id_proyek,nib,nama_perusahaan,nama_proyek,tahun_pengajuan,investasi',{count:'exact'}).order('source_row_no',{ascending:true}).range(page*PAGE_SIZE,(page+1)*PAGE_SIZE-1);
  const term=$('search').value.trim();if(term)q=q.or(`nib.ilike.%${term}%,nama_perusahaan.ilike.%${term}%,id_proyek.ilike.%${term}%,nama_proyek.ilike.%${term}%`);
  if($('year').value)q=q.eq('tahun_pengajuan',Number($('year').value));
  const {data,error,count}=await q;if(error){msg('Gagal memuat proyek: '+error.message,true);$('rows').innerHTML='<tr><td colspan="8">Tidak dapat memuat data. Periksa SQL kebijakan admin.</td></tr>';return;}
@@ -114,7 +114,7 @@ async function loadRows(){
  $('pageInfo').textContent=`Halaman ${page+1} · ${total.toLocaleString('id-ID')} data · ${PAGE_SIZE} per halaman`;
  $('prev').disabled=page===0;$('next').disabled=(page+1)*PAGE_SIZE>=total;
  // Count publication rows through an exact head query.
- const {count:pc,error:ce}=await sb.from('oss_project_publications').select('*',{count:'planned',head:true}).eq('is_published',true);
+ const {count:pc,error:ce}=await sb.from('oss_project_publications').select('*',{count:'exact',head:true}).eq('is_published',true);
  if(!ce)$('publishedCount').textContent=(pc||0).toLocaleString('id-ID')+' dipublikasikan';
 }
 function openNew(){ $('projectForm').reset();$('originalKey').value='';$('formTitle').textContent='Tambah Proyek';$('source_key').disabled=false;$('editor').showModal();}
