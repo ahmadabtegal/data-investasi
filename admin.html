@@ -1,4 +1,156 @@
-<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin | Monitoring Investasi</title><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#1b2b40;font:14px/1.5 Inter,Segoe UI,Arial,sans-serif}header{background:linear-gradient(120deg,#10243b,#1b5485);color:white;padding:22px clamp(16px,4vw,48px)}.head{max-width:1100px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}h1{margin:0;font-size:24px}header p{margin:4px 0 0;color:#d4e3f3}button{border:0;border-radius:8px;padding:10px 14px;font-weight:700;cursor:pointer}.out{background:#fff;color:#12243a}main{max-width:1100px;margin:28px auto;padding:0 16px}.panel{background:white;border:1px solid #e3eaf2;border-radius:14px;padding:22px;margin-bottom:16px}.muted{color:#718096}.pill{display:inline-block;background:#eaf8f1;color:#176b45;padding:4px 9px;border-radius:20px;font-size:12px;font-weight:700}.notice{background:#fff8e8;border:1px solid #f2dfae;color:#77540b;padding:14px;border-radius:10px;margin-top:15px}
-</style></head><body><header><div class="head"><div><h1>Administrasi Monitoring Investasi</h1><p>DPMPTSP Kota Tegal · Area administrator</p></div><button class="out" id="logout">Keluar</button></div></header><main><section class="panel"><span class="pill">Terverifikasi sebagai admin</span><h2 id="welcome">Memeriksa sesi…</h2><p class="muted" id="email"></p><div class="notice"><strong>Persiapan modul publikasi.</strong><br>Login Supabase Auth dan pemeriksaan role admin sudah aktif. Daftar OSS serta tombol publikasi belum diaktifkan pada tahap ini; modul tersebut akan disambungkan setelah RPC admin dan kebijakan RLS selesai dibuat.</div></section><section class="panel"><h2>Modul berikutnya</h2><p class="muted">Pengelolaan daftar proyek OSS, pencarian, publikasi dan pembatalan publikasi akan ditambahkan pada tahap selanjutnya. Tidak ada data yang dapat diubah dari halaman ini saat ini.</p></section></main>
-<script>const SUPABASE_URL='https://izjxspxojdooqfqfszke.supabase.co';const SUPABASE_KEY='sb_publishable_esdY5rbZiRWvJu06dH3A9w_6TBeR2pO';const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);async function boot(){const {data:{user},error}=await sb.auth.getUser();if(error||!user){location.replace('login.html');return;}const {data:p,error:pe}=await sb.from('profiles').select('email,role').eq('id',user.id).maybeSingle();if(pe||p?.role!=='admin'){await sb.auth.signOut();location.replace('login.html');return;}document.getElementById('welcome').textContent='Selamat datang, administrator';document.getElementById('email').textContent=p.email||user.email;}document.getElementById('logout').onclick=async()=>{await sb.auth.signOut();location.replace('login.html');};boot();</script></body></html>
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin | Monitoring Investasi</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#1b2b40;font:14px/1.5 Inter,Segoe UI,Arial,sans-serif}
+header{background:linear-gradient(120deg,#10243b,#1b5485);color:#fff;padding:20px clamp(16px,4vw,42px)}
+.head,main{max-width:1250px;margin:auto}.head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+h1{font-size:24px;margin:0}header p{margin:4px 0;color:#d4e3f3}
+main{padding:22px 16px}.panel{background:#fff;border:1px solid #e3eaf2;border-radius:14px;padding:18px;margin-bottom:16px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+button{border:0;border-radius:8px;padding:10px 13px;font-weight:700;cursor:pointer;background:#1769d2;color:white}
+button:disabled{opacity:.55;cursor:wait}.out{background:#fff;color:#12243a}.secondary{background:#e9eff7;color:#203b59}.danger{background:#b83232}
+.pill{display:inline-block;background:#eaf8f1;color:#176b45;padding:4px 9px;border-radius:20px;font-size:12px;font-weight:700}
+.muted{color:#718096}.stats{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:9px;margin:16px 0}
+input,select,textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;background:white}
+.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:900px}th,td{text-align:left;padding:10px;border-bottom:1px solid #e8edf3;vertical-align:middle}th{background:#f7f9fc;color:#52657c;position:sticky;top:0}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:12px}
+.pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap}
+.status{padding:3px 8px;border-radius:20px;font-size:12px;background:#fff1d6;color:#805500}.published{background:#e6f7ed;color:#176b45}
+#message{margin:10px 0;padding:10px;border-radius:8px;display:none}#message.ok{display:block;background:#e8f7ee;color:#176b45}#message.err{display:block;background:#fff0f0;color:#a32323}
+dialog{border:0;border-radius:14px;width:min(760px,calc(100% - 24px));padding:0;box-shadow:0 18px 60px #10243b55}
+dialog::backdrop{background:#10243b88}.modalhead,.modalfoot{padding:16px 20px;background:#f7f9fc;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.modalbody{padding:18px 20px;max-height:70vh;overflow:auto}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field label{display:block;font-weight:650;margin-bottom:5px}.field.full{grid-column:1/-1}
+.modalfoot{justify-content:flex-end}.check{display:flex;align-items:center;gap:8px}.check input{width:auto}
+@media(max-width:760px){.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}.formgrid{grid-template-columns:1fr}.field.full{grid-column:auto}}
+</style></head>
+<body>
+<header><div class="head"><div><h1>Administrasi Monitoring Investasi</h1><p>DPMPTSP Kota Tegal · Pengelolaan data OSS</p></div><div><span class="pill">Admin terverifikasi</span> <button class="out" id="logout">Keluar</button></div></div></header>
+<main>
+<section class="panel">
+ <div class="top"><div><h2 style="margin:0">Daftar Proyek OSS</h2><div class="muted" id="userEmail">Memeriksa sesi…</div></div><button id="addBtn">＋ Tambah Proyek</button></div>
+ <div class="stats"><strong id="totalCount">0 proyek</strong><span class="muted" id="publishedCount">0 dipublikasikan</span></div>
+ <div id="message"></div>
+ <div class="filters">
+  <input id="search" placeholder="Cari NIB, perusahaan, ID atau nama proyek…">
+  <select id="year"><option value="">Semua tahun</option></select>
+  <select id="pubFilter"><option value="">Semua status</option><option value="true">Dipublikasikan</option><option value="false">Belum dipublikasikan</option></select>
+  <button id="searchBtn">Cari</button>
+ </div>
+ <div class="tablewrap"><table><thead><tr><th>ID Proyek</th><th>NIB</th><th>Perusahaan</th><th>Nama Proyek</th><th>Tahun</th><th>Investasi</th><th>Publikasi</th><th>Aksi</th></tr></thead><tbody id="rows"><tr><td colspan="8">Memuat data…</td></tr></tbody></table></div>
+ <div class="pagination"><span class="muted" id="pageInfo"></span><div class="actions"><button class="secondary" id="prev">Sebelumnya</button><button class="secondary" id="next">Berikutnya</button></div></div>
+</section>
+</main>
+<dialog id="editor">
+ <form id="projectForm">
+  <div class="modalhead"><strong id="formTitle">Tambah Proyek</strong><button type="button" class="secondary" id="closeModal">Tutup</button></div>
+  <div class="modalbody"><input type="hidden" id="originalKey">
+   <div class="formgrid">
+    <div class="field"><label>Source Key *</label><input id="source_key" required placeholder="Contoh: MANUAL-0001"></div>
+    <div class="field"><label>ID Proyek</label><input id="id_proyek"></div>
+    <div class="field"><label>NIB</label><input id="nib"></div>
+    <div class="field"><label>Nama Perusahaan</label><input id="nama_perusahaan"></div>
+    <div class="field full"><label>Nama Proyek</label><input id="nama_proyek"></div>
+    <div class="field"><label>Tahun Pengajuan</label><input id="tahun_pengajuan" type="number"></div>
+    <div class="field"><label>KBLI</label><input id="kbli"></div>
+    <div class="field full"><label>Judul KBLI</label><input id="judul_kbli"></div>
+    <div class="field"><label>Sektor</label><input id="sektor"></div>
+    <div class="field"><label>Skala</label><input id="skala"></div>
+    <div class="field"><label>Kabupaten/Kota</label><input id="kab_kota_usaha"></div>
+    <div class="field"><label>Kecamatan</label><input id="kecamatan"></div>
+    <div class="field"><label>Kelurahan</label><input id="kelurahan"></div>
+    <div class="field"><label>Nilai Investasi</label><input id="investasi" type="number" step="any"></div>
+    <div class="field"><label>Jumlah TKI</label><input id="tki" type="number" step="any"></div>
+    <div class="field"><label>Risiko</label><input id="risiko"></div>
+    <div class="field"><label>Status Modal</label><input id="status_modal"></div>
+    <div class="field full"><label>Alamat Usaha</label><textarea id="alamat_usaha" rows="2"></textarea></div>
+    <div class="field full"><label class="check"><input id="is_published" type="checkbox"> Publikasikan proyek ini pada halaman publik</label></div>
+   </div>
+  </div>
+  <div class="modalfoot"><button type="button" class="secondary" id="cancelForm">Batal</button><button id="saveBtn" type="submit">Simpan</button></div>
+ </form>
+</dialog>
+<script>
+const SUPABASE_URL='https://izjxspxojdooqfqfszke.supabase.co';
+const SUPABASE_KEY='sb_publishable_esdY5rbZiRWvJu06dH3A9w_6TBeR2pO';
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const PAGE_SIZE=50;let page=0,total=0,adminUser=null,debounce;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(n)||0);
+function msg(t,err=false){$('message').textContent=t;$('message').className=err?'err':'ok';}
+async function boot(){
+ const {data:{user},error}=await sb.auth.getUser();if(error||!user){location.replace('login.html');return;}
+ const {data:p,error:pe}=await sb.from('profiles').select('email,role').eq('id',user.id).maybeSingle();
+ if(pe||p?.role!=='admin'){await sb.auth.signOut();location.replace('login.html');return;}
+ adminUser=user;$('userEmail').textContent=p.email||user.email;
+ await loadYears();await loadRows();
+}
+async function loadYears(){
+ const {data,error}=await sb.from('oss_projects').select('tahun_pengajuan').not('tahun_pengajuan','is',null).order('tahun_pengajuan',{ascending:false}).limit(1000);
+ if(error){msg('Gagal memuat filter tahun: '+error.message,true);return;}
+ [...new Set((data||[]).map(x=>x.tahun_pengajuan).filter(Boolean))].sort((a,b)=>b-a).forEach(y=>{const o=document.createElement('option');o.value=y;o.textContent=y;$('year').append(o);});
+}
+async function loadRows(){
+ $('rows').innerHTML='<tr><td colspan="8">Memuat data…</td></tr>';
+ let q=sb.from('oss_projects').select('source_key,id_proyek,nib,nama_perusahaan,nama_proyek,tahun_pengajuan,investasi',{count:'exact'}).order('source_row_no',{ascending:true}).range(page*PAGE_SIZE,(page+1)*PAGE_SIZE-1);
+ const term=$('search').value.trim();if(term)q=q.or(`nib.ilike.%${term}%,nama_perusahaan.ilike.%${term}%,id_proyek.ilike.%${term}%,nama_proyek.ilike.%${term}%`);
+ if($('year').value)q=q.eq('tahun_pengajuan',Number($('year').value));
+ const {data,error,count}=await q;if(error){msg('Gagal memuat proyek: '+error.message,true);$('rows').innerHTML='<tr><td colspan="8">Tidak dapat memuat data. Periksa SQL kebijakan admin.</td></tr>';return;}
+ total=count||0;
+ const keys=(data||[]).map(x=>x.source_key);
+ let pubs={};
+ if(keys.length){const {data:pd,error:pe}=await sb.from('oss_project_publications').select('source_key,is_published').in('source_key',keys);if(pe){msg('Gagal membaca status publikasi: '+pe.message,true);return;} (pd||[]).forEach(x=>pubs[x.source_key]=x.is_published);}
+ const visible=(data||[]).filter(x=>!$('pubFilter').value||String(!!pubs[x.source_key])===$('pubFilter').value);
+ $('rows').innerHTML=visible.length?visible.map(x=>`<tr><td>${esc(x.id_proyek||'-')}</td><td>${esc(x.nib||'-')}</td><td>${esc(x.nama_perusahaan||'-')}</td><td>${esc(x.nama_proyek||'-')}</td><td>${esc(x.tahun_pengajuan||'-')}</td><td>${money(x.investasi)}</td><td><span class="status ${pubs[x.source_key]?'published':''}">${pubs[x.source_key]?'Dipublikasikan':'Belum'}</span></td><td><div class="actions"><button class="secondary" data-edit="${esc(x.source_key)}">Edit</button><button class="${pubs[x.source_key]?'secondary':''}" data-pub="${esc(x.source_key)}" data-state="${!!pubs[x.source_key]}">${pubs[x.source_key]?'Batalkan':'Publikasikan'}</button><button class="danger" data-del="${esc(x.source_key)}">Hapus</button></div></td></tr>`).join(''):'<tr><td colspan="8">Tidak ada proyek pada halaman/filter ini.</td></tr>';
+ $('totalCount').textContent=total.toLocaleString('id-ID')+' proyek';
+ $('pageInfo').textContent=`Halaman ${page+1} · ${total.toLocaleString('id-ID')} data · ${PAGE_SIZE} per halaman`;
+ $('prev').disabled=page===0;$('next').disabled=(page+1)*PAGE_SIZE>=total;
+ // Count publication rows through an exact head query.
+ const {count:pc,error:ce}=await sb.from('oss_project_publications').select('*',{count:'exact',head:true}).eq('is_published',true);
+ if(!ce)$('publishedCount').textContent=(pc||0).toLocaleString('id-ID')+' dipublikasikan';
+}
+function openNew(){ $('projectForm').reset();$('originalKey').value='';$('formTitle').textContent='Tambah Proyek';$('source_key').disabled=false;$('editor').showModal();}
+async function openEdit(key){
+ const {data,error}=await sb.from('oss_projects').select('*').eq('source_key',key).single();if(error){msg(error.message,true);return;}
+ $('projectForm').reset();$('originalKey').value=key;$('formTitle').textContent='Edit Proyek';$('source_key').value=data.source_key;$('source_key').disabled=true;
+ ['id_proyek','nib','nama_perusahaan','nama_proyek','tahun_pengajuan','kbli','judul_kbli','sektor','skala','kab_kota_usaha','kecamatan','kelurahan','investasi','tki','risiko','status_modal','alamat_usaha'].forEach(k=>$(k).value=data[k]??'');
+ const {data:pub}=await sb.from('oss_project_publications').select('is_published').eq('source_key',key).maybeSingle();$('is_published').checked=!!pub?.is_published;
+ $('editor').showModal();
+}
+async function saveProject(e){
+ e.preventDefault();$('saveBtn').disabled=true;
+ const key=$('source_key').value.trim();const num=id=>$(id).value===''?null:Number($(id).value);
+ const row={source_key:key,id_proyek:$('id_proyek').value||null,nib:$('nib').value||null,nama_perusahaan:$('nama_perusahaan').value||null,nama_proyek:$('nama_proyek').value||null,tahun_pengajuan:num('tahun_pengajuan'),kbli:$('kbli').value||null,judul_kbli:$('judul_kbli').value||null,sektor:$('sektor').value||null,skala:$('skala').value||null,kab_kota_usaha:$('kab_kota_usaha').value||null,kecamatan:$('kecamatan').value||null,kelurahan:$('kelurahan').value||null,investasi:num('investasi'),tki:num('tki'),risiko:$('risiko').value||null,status_modal:$('status_modal').value||null,alamat_usaha:$('alamat_usaha').value||null,updated_at:new Date().toISOString()};
+ const original=$('originalKey').value;
+ let result=original?await sb.from('oss_projects').update(row).eq('source_key',original):await sb.from('oss_projects').insert(row);
+ if(result.error){msg('Gagal menyimpan: '+result.error.message,true);$('saveBtn').disabled=false;return;}
+ const pub=$('is_published').checked;
+ if(pub){const {error}=await sb.from('oss_project_publications').upsert({source_key:key,is_published:true,published_at:new Date().toISOString(),published_by:adminUser.id,updated_at:new Date().toISOString()},{onConflict:'source_key'});if(error){msg('Data tersimpan, tetapi publikasi gagal: '+error.message,true);$('saveBtn').disabled=false;return;}}
+ else if(original){const {error}=await sb.from('oss_project_publications').upsert({source_key:key,is_published:false,published_at:null,published_by:adminUser.id,updated_at:new Date().toISOString()},{onConflict:'source_key'});if(error){msg('Data tersimpan, tetapi pembatalan publikasi gagal: '+error.message,true);$('saveBtn').disabled=false;return;}}
+ $('editor').close();$('saveBtn').disabled=false;msg('Data proyek berhasil disimpan.');await loadRows();
+}
+async function togglePublish(key,current){
+ const yes=!current;if(!confirm(yes?'Publikasikan proyek ini pada halaman publik?':'Batalkan publikasi proyek ini?'))return;
+ const payload={source_key:key,is_published:yes,published_at:yes?new Date().toISOString():null,published_by:adminUser.id,updated_at:new Date().toISOString()};
+ const {error}=await sb.from('oss_project_publications').upsert(payload,{onConflict:'source_key'});
+ if(error){msg('Gagal mengubah publikasi: '+error.message,true);return;}msg(yes?'Proyek dipublikasikan.':'Publikasi dibatalkan.');await loadRows();
+}
+async function deleteProject(key){
+ if(!confirm('Hapus proyek ini secara permanen? Publikasi terkait juga akan terhapus.'))return;
+ const {error}=await sb.from('oss_projects').delete().eq('source_key',key);
+ if(error){msg('Gagal menghapus: '+error.message,true);return;}msg('Proyek berhasil dihapus.');await loadRows();
+}
+$('logout').onclick=async()=>{await sb.auth.signOut();location.replace('login.html');};
+$('addBtn').onclick=openNew;$('closeModal').onclick=$('cancelForm').onclick=()=>$('editor').close();
+$('projectForm').onsubmit=saveProject;$('searchBtn').onclick=()=>{page=0;loadRows();};$('prev').onclick=()=>{if(page){page--;loadRows();}};$('next').onclick=()=>{page++;loadRows();};
+$('year').onchange=()=>{page=0;loadRows();};$('pubFilter').onchange=()=>{page=0;loadRows();};
+$('search').onkeydown=e=>{if(e.key==='Enter'){$('searchBtn').click();}};
+$('search').oninput=()=>{clearTimeout(debounce);debounce=setTimeout(()=>{page=0;loadRows();},450);};
+$('rows').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.edit)openEdit(b.dataset.edit);if(b.dataset.pub)togglePublish(b.dataset.pub,b.dataset.state==='true');if(b.dataset.del)deleteProject(b.dataset.del);};
+boot();
+</script></body></html>
